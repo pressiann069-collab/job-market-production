@@ -1,0 +1,119 @@
+models:
+  - name: stg_job_postings
+    description: One row per scrape of a posting. Error rows and the 6,255 rows without a job_id are removed; salary text is parsed to numbers.
+    columns:
+      - name: job_id
+        description: The scraper's posting id. Repeats when a job is scraped again.
+        data_tests:
+          - not_null
+      - name: search_term
+        description: Role the scraper searched for.
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ["Data Engineer", "Data Analyst", "Data Scientist"]
+      - name: search_date
+        description: Day of the scrape.
+        data_tests:
+          - not_null
+      - name: searched_at
+        description: Time of the scrape. Dates the versions in the snapshot.
+      - name: search_location
+        description: Location the scraper searched under, not the location of the job.
+      - name: job_title
+        description: Posting title as scraped.
+      - name: company_name
+        description: Employer name, trimmed. Joins to dim_company.
+      - name: job_location
+        description: Posting location as scraped.
+      - name: source_platform
+        description: Posting platform, without the scraper's "via" prefix.
+      - name: job_schedule_type
+        description: Schedule as posted. Includes combinations such as "Full-time and Part-time", so the four-value test warns by design.
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ["Full-time", "Part-time", "Contractor", "Internship"]
+              config:
+                severity: warn
+      - name: job_work_from_home
+        description: TRUE when the posting is flagged remote, otherwise NULL.
+      - name: job_salary
+        description: Salary text as scraped.
+      - name: salary_min
+        description: Lower end of the salary text. A single value is both ends.
+        data_tests:
+          - non_negative
+      - name: salary_max
+        description: Upper end of the salary text. A single value is both ends.
+        data_tests:
+          - non_negative
+      - name: salary_avg
+        description: Midpoint of the range. Compare only within one salary_period and salary_currency.
+      - name: salary_period
+        description: Pay period from the salary text (year, month, week, day or hour).
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ["year", "month", "week", "day", "hour"]
+      - name: salary_currency
+        description: Currency marker from the salary text. A salary without a marker is assumed to be USD; 14% of those rows come from searches outside the United States and its territories.
+      - name: has_health_insurance
+        description: TRUE when the posting lists health insurance. NULL when it has no extensions.
+      - name: has_dental_insurance
+        description: TRUE when the posting lists dental insurance. NULL when it has no extensions.
+      - name: has_paid_time_off
+        description: TRUE when the posting lists paid time off. NULL when it has no extensions.
+      - name: has_no_degree_mentioned
+        description: TRUE when the posting says no degree is mentioned. NULL when it has no extensions.
+
+  - name: stg_job_postings_current
+    description: Latest scrape of each job as of a chosen day. Ephemeral input for the snapshot, never stored.
+
+  - name: stg_job_skills
+    description: One row per job and skill keyword.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [job_id, skill_keyword]
+    columns:
+      - name: job_id
+        description: Job the skill was found in.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_job_postings')
+                field: job_id
+      - name: skill_id
+        description: Skill key. Joins to dim_skill.
+        data_tests:
+          - not_null
+      - name: skill_keyword
+        description: Skill text as found, trimmed.
+
+unit_tests:
+  - name: test_parse_salary_shapes
+    description: Salary parsing on hand-written examples, independent of the real data.
+    model: stg_job_postings
+    given:
+      - input: source('jobs', 'raw_job_postings')
+        rows:
+          - {job_id: "range", job_salary: "100K–186K a year"}
+          - {job_id: "single", job_salary: "32.50 an hour"}
+          - {job_id: "commas", job_salary: "100,000.00–100,189.69 a year"}
+          - {job_id: "millions", job_salary: "₹1.01M–₹1.44M a year"}
+          - {job_id: "mixed", job_salary: "ZAR 102K–ZAR 1.02M a year"}
+          - {job_id: "billions", job_salary: "₹350M–₹2B a year"}
+          - {job_id: "trillions", job_salary: "£88B–£970T a year"}
+          - {job_id: "none", job_salary: null}
+    expect:
+      rows:
+        - {job_id: "range", salary_min: 100000, salary_max: 186000, salary_period: "year", salary_currency: "USD"}
+        - {job_id: "single", salary_min: 32.5, salary_max: 32.5, salary_period: "hour", salary_currency: "USD"}
+        - {job_id: "commas", salary_min: 100000, salary_max: 100189.69, salary_period: "year", salary_currency: "USD"}
+        - {job_id: "millions", salary_min: 1010000, salary_max: 1440000, salary_period: "year", salary_currency: "₹"}
+        - {job_id: "mixed", salary_min: 102000, salary_max: 1020000, salary_period: "year", salary_currency: "ZAR"}
+        - {job_id: "billions", salary_min: 350000000, salary_max: 2000000000, salary_period: "year", salary_currency: "₹"}
+        - {job_id: "trillions", salary_min: 88000000000, salary_max: 970000000000000, salary_period: "year", salary_currency: "£"}
+        - {job_id: "none", salary_min: null, salary_max: null, salary_period: null, salary_currency: null}

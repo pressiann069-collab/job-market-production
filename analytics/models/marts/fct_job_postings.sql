@@ -1,0 +1,33 @@
+-- one row per job: the latest scrape wins
+{{ config(materialized='incremental', incremental_strategy='merge', unique_key='job_id') }}
+
+SELECT
+    job_id,
+    job_title,
+    search_term,
+    company_name,
+    job_location,
+    source_platform,
+    job_schedule_type,
+    job_work_from_home,
+    search_date,
+    salary_min,
+    salary_max,
+    salary_avg,
+    salary_period,
+    salary_currency,
+    has_health_insurance,
+    has_dental_insurance,
+    has_paid_time_off,
+    has_no_degree_mentioned
+FROM {{ ref('stg_job_postings') }}
+WHERE TRUE
+{% if var('load_through', none) %}
+  -- replays a past day; used to test the incremental load
+  AND search_date <= DATE '{{ var("load_through") }}'
+{% endif %}
+{% if is_incremental() %}
+  -- >= reloads the last day, so rows that arrived late are not missed; merge prevents duplicates
+  AND search_date >= (SELECT MAX(search_date) FROM {{ this }})
+{% endif %}
+QUALIFY ROW_NUMBER() OVER (PARTITION BY job_id ORDER BY searched_at DESC, job_title, company_name) = 1

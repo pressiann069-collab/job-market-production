@@ -1,0 +1,12 @@
+sources:
+  - name: jobs
+    description: Raw files loaded by the first task of the nightly job (jobs/load_raw.py). dbt only reads them.
+    database: "{{ var('raw_catalog') }}"
+    schema: jobs
+    tables:
+      - name: raw_job_postings
+        description: One row per scrape of a posting, including the scraper's error rows.
+      - name: raw_job_skills
+        description: One row per job and skill keyword found in the posting.
+      - name: raw_skill_categories
+        description: Reference list of 1,422 skills with display name, category and subcategory, supplied with the course data.

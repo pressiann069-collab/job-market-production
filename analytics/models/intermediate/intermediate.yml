@@ -1,0 +1,15 @@
+models:
+  - name: int_skill_observations
+    description: One row per skill seen in the postings, with the number of jobs that mention it.
+    columns:
+      - name: skill_id
+        description: Skill key.
+        data_tests:
+          - not_null
+          - unique
+          - relationships:
+              arguments:
+                to: source('jobs', 'raw_skill_categories')
+                field: skill_id
+      - name: postings_with_skill
+        description: Distinct jobs that mention the skill.
